@@ -1,0 +1,1537 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Piano Music Visualizer</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#0a0a12;font-family:'Segoe UI',system-ui,-apple-system,sans-serif}
+canvas{display:block;width:100%;height:100%;background:#0a0a12}
+
+#controls{position:fixed;top:20px;right:20px;display:flex;gap:10px;z-index:10}
+#controls button{
+  width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,0.08);
+  background:rgba(10,10,18,0.7);backdrop-filter:blur(12px);
+  color:#fff;font-size:18px;cursor:pointer;transition:all .25s;
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 4px 24px rgba(0,0,0,0.4);
+}
+#controls button:hover{background:rgba(255,255,255,0.12);transform:translateY(-2px);border-color:rgba(255,255,255,0.2)}
+#controls button.active{background:rgba(255,200,50,0.2);border-color:rgba(255,200,50,0.5);box-shadow:0 0 20px rgba(255,200,50,0.15)}
+
+#status-bar{
+  position:fixed;top:20px;left:50%;transform:translateX(-50%);z-index:10;
+  padding:10px 28px;border-radius:20px;
+  background:rgba(10,10,18,0.6);backdrop-filter:blur(12px);
+  border:1px solid rgba(255,255,255,0.06);
+  color:rgba(255,255,255,0.5);font-size:13px;letter-spacing:0.5px;
+  white-space:nowrap;transition:all .4s;pointer-events:none;
+}
+#status-bar.active{color:rgba(255,255,255,0.85);border-color:rgba(255,200,50,0.15)}
+
+#file-input{display:none}
+
+/* Bottom gradient vignette */
+#vignette{
+  position:fixed;bottom:0;left:0;right:0;height:50vh;z-index:1;
+  background:linear-gradient(to top,rgba(10,10,18,0.6),transparent);
+  pointer-events:none;
+}
+
+/* Bottom control bar */
+#control-bar{
+  position:fixed;bottom:0;left:0;right:0;z-index:10;
+  padding:10px 24px 14px;
+  background:rgba(10,10,18,0.75);
+  backdrop-filter:blur(12px);
+  border-top:1px solid rgba(255,255,255,0.06);
+  display:flex;align-items:center;gap:16px;
+  opacity:0;transition:opacity .4s;
+}
+#control-bar.visible{opacity:1;}
+#control-bar:hover{background:rgba(10,10,18,0.88);}
+
+/* Lyrics overlay */
+#lyrics-overlay{
+  position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);
+  z-index:5;pointer-events:none;text-align:center;
+  opacity:0;transition:opacity .5s;
+  max-width:80vw;
+}
+#lyrics-overlay.visible{opacity:1;}
+#lyrics-overlay .lyric-line{
+  font-size:22px;font-weight:600;color:rgba(255,255,255,0.15);
+  transition:all .3s;line-height:1.6;margin:4px 0;
+  text-shadow:0 0 20px rgba(168,85,247,0.1);
+}
+#lyrics-overlay .lyric-line.active{
+  color:rgba(255,255,255,0.95);
+  font-size:28px;
+  text-shadow:0 0 30px rgba(168,85,247,0.4);
+}
+#lyrics-overlay .lyric-line.past{
+  color:rgba(255,255,255,0.2);
+  font-size:18px;
+}
+
+#progress-wrap{
+  flex:1;height:6px;background:rgba(255,255,255,0.08);border-radius:3px;
+  cursor:pointer;position:relative;transition:height .15s;
+}
+#progress-wrap:hover{height:10px;}
+#progress-bar{
+  height:100%;width:0%;border-radius:3px;
+  background:linear-gradient(90deg,#a855f7,#6366f1,#3b82f6);
+  transition:width .1s linear;position:relative;
+}
+#progress-bar::after{
+  content:'';position:absolute;right:-5px;top:50%;transform:translateY(-50%);
+  width:12px;height:12px;border-radius:50%;background:#fff;
+  box-shadow:0 0 8px rgba(168,85,247,0.6);opacity:0;transition:opacity .15s;
+}
+#progress-wrap:hover #progress-bar::after{opacity:1;}
+
+#time-display{
+  font-size:11px;color:rgba(255,255,255,0.4);font-variant-numeric:tabular-nums;
+  min-width:80px;text-align:center;flex-shrink:0;
+}
+
+#volume-wrap{display:flex;align-items:center;gap:6px;flex-shrink:0;}
+#volume-icon{font-size:14px;color:rgba(255,255,255,0.4);cursor:pointer;}
+#volume-slider{
+  -webkit-appearance:none;appearance:none;width:80px;height:4px;
+  background:rgba(255,255,255,0.12);border-radius:2px;outline:none;cursor:pointer;
+}
+#volume-slider::-webkit-slider-thumb{
+  -webkit-appearance:none;width:12px;height:12px;border-radius:50%;
+  background:#a855f7;box-shadow:0 0 6px rgba(168,85,247,0.5);cursor:pointer;
+}
+#volume-slider::-moz-range-thumb{
+  width:12px;height:12px;border-radius:50%;border:none;
+  background:#a855f7;box-shadow:0 0 6px rgba(168,85,247,0.5);cursor:pointer;
+}
+
+@media(max-width:768px){
+  #controls{top:12px;right:12px;gap:8px}#controls button{width:38px;height:38px;font-size:16px}
+  #control-bar{padding:8px 12px 10px;gap:10px}
+  #volume-slider{width:50px}
+}
+
+@media(max-width:768px){#controls{top:12px;right:12px;gap:8px}#controls button{width:38px;height:38px;font-size:16px}}
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+<div id="lyrics-overlay"></div>
+<div id="vignette"></div>
+<div id="status-bar">🎹 点击 ▶ 开始</div>
+<div id="controls">
+  <button id="demo-btn" title="演示模式">🎹</button>
+  <button id="file-btn" title="选择音乐文件">📁</button>
+  <button id="lrc-btn" title="加载LRC歌词" style="font-size:14px;">📄 LRC</button>
+  <button id="mic-btn" title="麦克风输入">🎤</button>
+</div>
+<input type="file" id="file-input" accept="audio/*,video/*">
+<input type="file" id="lrc-input" accept=".lrc,.txt" style="display:none;">
+
+<!-- Bottom control bar -->
+<div id="control-bar">
+  <button id="pause-btn" title="暂停/播放" style="background:none;border:1px solid rgba(255,255,255,0.15);color:#ccc;font-size:16px;width:32px;height:32px;border-radius:8px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;">⏸</button>
+  <span id="time-display">0:00 / 0:00</span>
+  <div id="progress-wrap"><div id="progress-bar"></div></div>
+  <div id="volume-wrap">
+    <span id="volume-icon">🔊</span>
+    <input type="range" id="volume-slider" min="0" max="1" step="0.01" value="1">
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════
+// CONSTANTS
+// ═══════════════════════════════════════════════════
+const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const WHITE_SET = new Set([0,2,4,5,7,9,11]);
+const BLACK_SET = new Set([1,3,6,8,10]);
+const NOTE_COLORS = {
+  0:'#ff4455',1:'#ff7733',2:'#ffaa33',3:'#ffdd44',
+  4:'#aadd44',5:'#44dd66',6:'#33ddbb',
+  7:'#33aaff',8:'#4477ff',9:'#8855ff',
+  10:'#cc44ff',11:'#ff44aa'
+};
+// HSL hues per pitch class
+const NOTE_HUES = [0,20,45,60,90,140,180,210,240,270,300,330];
+const MIDI_MIN = 21; // A0
+const MIDI_MAX = 108; // C8
+const TOTAL_WHITE_KEYS = 52;
+
+// Key geometry cache
+const KEY_DATA = [];
+(function buildKeyData(){
+  let wi = 0;
+  for(let m = MIDI_MIN; m <= MIDI_MAX; m++){
+    const ni = m % 12;
+    const isW = WHITE_SET.has(ni);
+    KEY_DATA.push({
+      midi: m, noteInOct: ni, isWhite: isW,
+      octave: Math.floor(m/12)-1,
+      name: NOTE_NAMES[ni],
+      whiteIndex: isW ? wi++ : -1,
+      hue: NOTE_HUES[ni]
+    });
+  }
+})();
+
+// Precompute white-key lookup
+const WHITE_KEYS = KEY_DATA.filter(k => k.isWhite);
+const MIDI_TO_WHITE = {};
+WHITE_KEYS.forEach(k => { MIDI_TO_WHITE[k.midi] = k.whiteIndex; });
+
+// ═══════════════════════════════════════════════════
+// CANVAS SETUP
+// ═══════════════════════════════════════════════════
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let W, H, PIANO_H, NOTE_H, WHITE_W, BLACK_W, WHITE_H, BLACK_H, DPR;
+
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * DPR;
+  canvas.height = H * DPR;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  PIANO_H = H * 0.28;
+  NOTE_H = H - PIANO_H;
+  WHITE_W = W / TOTAL_WHITE_KEYS;
+  BLACK_W = WHITE_W * 0.6;
+  WHITE_H = PIANO_H;
+  BLACK_H = PIANO_H * 0.6;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ═══════════════════════════════════════════════════
+// AUDIO ENGINE
+// ═══════════════════════════════════════════════════
+
+// ─── LRC Lyrics Engine ───
+let lyricsData = []; // [{time, text}]
+let currentLyricIdx = -1;
+let lyricsVisible = true;
+
+function parseLRC(text) {
+  const lines = text.split(/\r?\n/);
+  const result = [];
+  for (const raw of lines) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const timeRegex = /\[(\d{1,3}):(\d{2})(?:\.(\d{2,3}))?\]/g;
+    let match;
+    const times = [];
+    let lastIdx = 0;
+    while ((match = timeRegex.exec(trimmed)) !== null) {
+      const min = parseInt(match[1]);
+      const sec = parseInt(match[2]);
+      let ms = parseInt(match[3] || '0');
+      if (match[3] && match[3].length === 3) {
+        // already milliseconds
+      } else {
+        ms *= 10; // hundredths -> milliseconds
+      }
+      const t = min * 60 + sec + ms / 1000;
+      times.push(t);
+      lastIdx = match.index + match[0].length;
+    }
+    if (times.length === 0) continue;
+    const lyricText = trimmed.slice(lastIdx).trim();
+    if (!lyricText) continue;
+    for (const t of times) {
+      result.push({ time: Math.max(0, t), text: lyricText });
+    }
+  }
+  result.sort((a, b) => a.time - b.time);
+  // Deduplicate consecutive same text at same time
+  const deduped = [];
+  for (let i = 0; i < result.length; i++) {
+    if (i > 0 && result[i].text === result[i-1].text && Math.abs(result[i].time - result[i-1].time) < 0.05) continue;
+    deduped.push(result[i]);
+  }
+  return deduped;
+}
+
+function loadLRC(text) {
+  lyricsData = parseLRC(text);
+  currentLyricIdx = -1;
+  if (lyricsData.length > 0) {
+    lyricsOverlay.classList.add('visible');
+  }
+}
+
+function updateLyrics(currentTime) {
+  if (!lyricsData.length) return;
+  let idx = -1;
+  let lo = 0, hi = lyricsData.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lyricsData[mid].time <= currentTime) { idx = mid; lo = mid + 1; }
+    else { hi = mid - 1; }
+  }
+  if (idx === currentLyricIdx) return;
+  currentLyricIdx = idx;
+  renderLyrics();
+}
+
+function renderLyrics() {
+  lyricsOverlay.innerHTML = '';
+  if (currentLyricIdx < 0) return;
+  // Show current + nearby lines
+  const start = Math.max(0, currentLyricIdx - 1);
+  const end = Math.min(lyricsData.length - 1, currentLyricIdx + 1);
+  for (let i = start; i <= end; i++) {
+    const div = document.createElement('div');
+    div.className = 'lyric-line';
+    if (i === currentLyricIdx) div.classList.add('active');
+    else if (i < currentLyricIdx) div.classList.add('past');
+    div.textContent = lyricsData[i].text;
+    lyricsOverlay.appendChild(div);
+  }
+}
+
+function clearLyrics() {
+  lyricsData = [];
+  currentLyricIdx = -1;
+  lyricsOverlay.innerHTML = '';
+  lyricsOverlay.classList.remove('visible');
+}
+
+// ═══════════════════════════════════════════════════
+// AUDIO ENGINE
+// ═══════════════════════════════════════════════════
+let audioCtx = null;
+let analyser = null;
+let sourceNode = null;
+let gainNode = null;
+let isPlaying = false;
+let isDemo = false;
+let isMic = false;
+let audioElement = null;
+let videoElement = null;
+let audioDuration = 0;
+let audioStartTime = 0;
+let pausedAt = 0;
+
+const FFT_SIZE = 8192;
+// Use a larger FFT for finer frequency resolution
+const ANALYSER_FFT = 16384;
+let freqData, timeData;
+const NUM_BINS = 1024;
+
+// Smoothing buffers
+const smoothEnergy = {val:0};
+const noteEnergies = new Float32Array(128);
+const smoothNoteEnergies = new Float32Array(128);
+const noteActive = new Uint8Array(128);
+const noteFlash = new Float32Array(128);
+// Per-note decay timers — each note fades out gradually after stopping
+const noteDecay = new Float32Array(128);
+let globalEnergy = 0;
+let prevFreqData = null;
+
+// Beat detection — 基于低频能量的精确节拍检测
+const beatHistory = [];
+let beatFlash = 0;
+const BEAT_HISTORY = 43;
+
+// Bass energy tracking for rhythm sync
+let bassEnergy = 0;
+let midEnergy = 0;
+let highEnergy = 0;
+let prevBassEnergy = 0;
+let bassDelta = 0;
+const bassSmooth = { val: 0 };
+const timeSinceLastSpawn = { val: 0 };
+let spawnCooldown = 0;
+
+// ─── Rhythm analysis for falling notes ───
+// Track energy envelope for each frequency band to detect rhythmic transients
+const envelopeHistory = { bass: [], mid: [], high: [], overall: [] };
+const ENVELOPE_LEN = 60; // ~1 second at 60fps
+let prevEnvelope = { bass: 0, mid: 0, high: 0, overall: 0 };
+let rhythmScore = 0; // 0~1, how rhythmic the current moment is
+let lastTransientTime = 0;
+
+// ─── Continuous rain intensity tracker ───
+let rainIntensity = 0; // smoothed 0~1
+const RAIN_SMOOTH = 0.3;
+
+// ─── Spectral flux history ───
+const fluxHistory = [];
+const FLUX_HISTORY_LEN = 30;
+let avgFlux = 0;
+
+function ensureAudio(){
+  if(!audioCtx){
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = ANALYSER_FFT;
+    analyser.smoothingTimeConstant = 0.80;
+    gainNode = audioCtx.createGain();
+    gainNode.gain.value = 1.0;
+    freqData = new Uint8Array(analyser.frequencyBinCount);
+    timeData = new Uint8Array(analyser.frequencyBinCount);
+  }
+  if(audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+// ─── Precomputed: which FFT bins contribute to each MIDI note ───
+// At 44100 Hz, FFT 16384 → bin width ≈ 2.69 Hz.
+// Each piano key spans ~3-6 Hz depending on register.
+// We precompute a weight map: for each MIDI note, which FFT bins have significant energy near it.
+const BIN_TO_NOTE = new Int16Array(ANALYSER_FFT / 2 + 1); // maps FFT bin → nearest MIDI note (-1 if none)
+(function buildBinToNoteMap(){
+  const sr = 44100;
+  const fftSize = ANALYSER_FFT;
+  const binFreq = sr / fftSize;
+  for(let b = 0; b < BIN_TO_NOTE.length; b++){
+    const freq = b * binFreq;
+    if(freq < 27.5 || freq > 4186){
+      BIN_TO_NOTE[b] = -1;
+      continue;
+    }
+    const midi = Math.round(69 + 12 * Math.log2(freq / 440));
+    BIN_TO_NOTE[b] = (midi >= MIDI_MIN && midi <= MIDI_MAX) ? midi : -1;
+  }
+})();
+
+// Note detection — precise pitch tracking + rhythm analysis
+function analyzeAudio(){
+  if(!analyser) return;
+  analyser.getByteFrequencyData(freqData);
+  analyser.getByteTimeDomainData(timeData);
+
+  // Overall energy
+  let sum = 0;
+  for(let i=0;i<freqData.length;i++) sum += freqData[i];
+  const rawEnergy = sum / (freqData.length * 255);
+  smoothEnergy.val += (rawEnergy - smoothEnergy.val) * 0.2;
+  globalEnergy = smoothEnergy.val;
+
+  // ─── Frequency band energy (for rhythm sync) ───
+  const sampleRate = audioCtx.sampleRate;
+  const binFreq = sampleRate / ANALYSER_FFT;
+  const bassEnd = Math.ceil(250 / binFreq);
+  const midEnd = Math.ceil(2000 / binFreq);
+
+  let bassSum = 0, midSum = 0, highSum = 0;
+  for(let b=0; b<freqData.length; b++){
+    const val = freqData[b] / 255;
+    if(b < bassEnd) bassSum += val;
+    else if(b < midEnd) midSum += val;
+    else highSum += val;
+  }
+  bassEnergy = bassSum / Math.max(1, bassEnd);
+  midEnergy = midSum / Math.max(1, midEnd - bassEnd);
+  highEnergy = highSum / Math.max(1, freqData.length - midEnd);
+
+  // Bass delta — detects sudden energy spikes (percussive hits)
+  bassSmooth.val += (bassEnergy - bassSmooth.val) * 0.15;
+  bassDelta = bassEnergy - bassSmooth.val;
+
+  // ─── Beat detection (multi-band, more sensitive) ───
+  beatHistory.push(rawEnergy);
+  if(beatHistory.length > BEAT_HISTORY) beatHistory.shift();
+  const avg = beatHistory.reduce((a,b)=>a+b,0) / beatHistory.length;
+  const isBeat = rawEnergy > avg * 1.2 && rawEnergy > 0.08;
+  if(isBeat) beatFlash = 1.0;
+  beatFlash *= 0.92;
+
+  // ─── Spawn cooldown (prevents flooding) ───
+  if(bassDelta > 0.03 && spawnCooldown <= 0){
+    spawnCooldown = 150;
+  }
+  spawnCooldown = Math.max(0, spawnCooldown - 16);
+
+  // ─── Rhythm / transient detection ───
+  // Track energy envelopes over time
+  const now = performance.now();
+  const env = { bass: bassEnergy, mid: midEnergy, high: highEnergy, overall: rawEnergy };
+
+  for(const band of ['bass','mid','high','overall']){
+    envelopeHistory[band].push(env[band]);
+    if(envelopeHistory[band].length > ENVELOPE_LEN) envelopeHistory[band].shift();
+  }
+
+  // Compute transient score: how much does current energy exceed recent average?
+  const bassAvg = envelopeHistory.bass.reduce((a,b)=>a+b,0) / envelopeHistory.bass.length;
+  const midAvg = envelopeHistory.mid.reduce((a,b)=>a+b) / envelopeHistory.mid.length;
+  const overallAvg = envelopeHistory.overall.reduce((a,b)=>a+b) / envelopeHistory.overall.length;
+
+  // Transient = sudden jump above rolling average
+  const bassTransient = bassEnergy > bassAvg * 1.4 && bassEnergy > 0.06;
+  const midTransient = midEnergy > midAvg * 1.3 && midEnergy > 0.05;
+  const overallTransient = rawEnergy > overallAvg * 1.25 && rawEnergy > 0.07;
+
+  // Rhythm score: composite of all transients
+  rhythmScore = 0;
+  if(bassTransient) rhythmScore += 0.5;
+  if(midTransient) rhythmScore += 0.3;
+  if(overallTransient) rhythmScore += 0.2;
+  rhythmScore = Math.min(1, rhythmScore);
+
+  // ─── Spectral flux: measure how much the spectrum changes each frame ───
+  // High flux = many notes changing = intense/agitated
+  // Low flux = few notes changing = calm/steady
+  let flux = 0;
+  for(let b = 0; b < freqData.length; b++){
+    const prev = prevFreqData ? prevFreqData[b] : 0;
+    const diff = Math.abs(freqData[b] - prev);
+    flux += diff;
+  }
+  // flux is now sum of raw diffs across 8192 bins, range ~0~2000
+  // Normalize: divide by freqData.length to get average diff per bin (0~1)
+  const fluxPerBin = flux / freqData.length; // 0~1 range
+  fluxHistory.push(fluxPerBin);
+  if(fluxHistory.length > FLUX_HISTORY_LEN) fluxHistory.shift();
+  avgFlux = fluxHistory.reduce((a,b) => a+b, 0) / fluxHistory.length;
+
+  // ─── Peak count: how many FFT bins are near their local maximum ───
+  // More peaks = more notes sounding = more intense
+  let peakCount = 0;
+  for(let b = 1; b < freqData.length - 1; b++){
+    if(freqData[b] > freqData[b-1] && freqData[b] > freqData[b+1] && freqData[b] > 30){
+      peakCount++;
+    }
+  }
+
+  // ─── Rain intensity from spectral flux + peak count ───
+  // avgFlux is 0~1 per-bin average difference
+  // peakCount is number of active notes
+  const fluxNorm = Math.min(1, avgFlux * 8); // 0.125 flux = max
+  const peakNorm = Math.min(1, peakCount / 20); // 20 peaks = max
+  // Weighted combination
+  const targetRain = Math.min(1, fluxNorm * 0.5 + peakNorm * 0.5);
+  rainIntensity += (targetRain - rainIntensity) * RAIN_SMOOTH;
+
+  // ─── Precise note energy mapping ───
+  for(let m=MIDI_MIN; m<=MIDI_MAX; m++) noteEnergies[m] = 0;
+
+  for(let b=0; b<freqData.length; b++){
+    const midi = BIN_TO_NOTE[b];
+    if(midi >= 0){
+      noteEnergies[midi] += freqData[b] / 255;
+    }
+  }
+
+  // Smooth and detect note-on/note-off
+  for(let m=MIDI_MIN; m<=MIDI_MAX; m++){
+    smoothNoteEnergies[m] += (noteEnergies[m] - smoothNoteEnergies[m]) * 0.35;
+
+    if(smoothNoteEnergies[m] < 0.03){
+      noteDecay[m] = Math.max(0, noteDecay[m] - 0.04);
+      smoothNoteEnergies[m] *= 0.95;
+      noteActive[m] = 0;
+    } else {
+      noteDecay[m] = Math.min(1, noteDecay[m] + 0.12);
+      noteActive[m] = 1;
+      const wasQuiet = smoothNoteEnergies[m] < 0.05;
+      if(wasQuiet && noteEnergies[m] > 0.15){
+        noteFlash[m] = 1.0;
+      }
+    }
+    noteFlash[m] *= 0.93;
+  }
+  // Save for next frame's spectral flux calculation
+  prevFreqData = freqData;
+}
+
+// ═══════════════════════════════════════════════════
+// FALLING NOTES SYSTEM — 全屏幕小雨效果，统一大小，无文字
+// ═══════════════════════════════════════════════════
+class FallingNote {
+  constructor(x, hue){
+    this.x = x;
+    // 从屏幕上方随机位置开始，模拟雨滴从不同高度落下
+    this.y = -30 - Math.random() * NOTE_H * 0.5;
+    this.targetY = NOTE_H;
+    this.hue = hue;
+    // 统一大小 — 所有音符一模一样
+    this.width = 18;
+    this.height = 14;
+    // 慢速均匀下落，模拟细雨
+    this.speed = 0.06 + Math.random() * 0.03;
+    this.opacity = 1.0;
+    this.alive = true;
+    this.beatBoost = 0;
+    this.lightness = 55;
+    // 没有延迟，生成即下落
+  }
+  update(dt){
+    this.beatBoost *= 0.92;
+    const spd = this.speed + this.beatBoost * 0.02;
+    this.y += spd * dt;
+    if(this.y > NOTE_H + this.height){
+      this.alive = false;
+    }
+  }
+  draw(ctx){
+    const h = this.height;
+    const w = this.width;
+    const r = 4;
+
+    // 纯色圆角矩形
+    ctx.shadowColor = `hsla(${this.hue},100%,60%,0.3)`;
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.roundRect(this.x - w/2, this.y - h/2, w, h, r);
+    ctx.fillStyle = `hsl(${this.hue}, 85%, ${this.lightness}%)`;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // 顶部高光条
+    ctx.beginPath();
+    ctx.roundRect(this.x - w/2 + 3, this.y - h/2 + 2, w - 6, 2, 1);
+    ctx.fillStyle = `hsla(0,0%,100%,0.2)`;
+    ctx.fill();
+  }
+}
+
+// ═══════════════════════════════════════════════════
+// PARTICLE SYSTEM
+// ═══════════════════════════════════════════════════
+class Particle {
+  constructor(){
+    this.reset(true);
+  }
+  reset(init){
+    this.x = init ? Math.random() * W : Math.random() * W;
+    this.y = init ? Math.random() * NOTE_H * 0.8 : NOTE_H + 10;
+    this.vx = (Math.random() - 0.5) * 0.4;
+    this.vy = -(0.3 + Math.random() * 0.8);
+    this.size = 1.5 + Math.random() * 3;
+    this.hue = Math.random() * 360;
+    this.life = 0.6 + Math.random() * 0.4;
+    this.maxLife = this.life;
+    this.phase = Math.random() * Math.PI * 2;
+    this.glowSpeed = 0.5 + Math.random() * 1.5;
+  }
+  update(){
+    this.x += this.vx;
+    this.y += this.vy;
+    this.vy *= 0.995;
+    this.life -= 0.003;
+    if(this.life <= 0) this.reset(false);
+  }
+  draw(ctx){
+    const alpha = Math.max(0, this.life / this.maxLife) * 0.7;
+    const glow = 0.5 + 0.5 * Math.sin(Date.now() * 0.002 * this.glowSpeed + this.phase);
+    ctx.shadowColor = `hsla(${this.hue},80%,60%,${alpha * 0.5})`;
+    ctx.shadowBlur = 10 * glow;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.size * (0.5 + 0.5 * glow), 0, Math.PI*2);
+    ctx.fillStyle = `hsla(${this.hue},70%,70%,${alpha})`;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+}
+
+// ═══════════════════════════════════════════════════
+// MAIN VISUALIZER
+// ═══════════════════════════════════════════════════
+const particles = [];
+const pressedKeys = new Set();
+let lastTime = 0;
+let demoNoteTimer = 0;
+let demoNoteIndex = 0;
+// Demo arpeggio pattern
+const DEMO_NOTES = [
+  // C major arpeggio
+  {notes:[60,64,67,72],dur:200},
+  {notes:[64,67,72,76],dur:200},
+  {notes:[67,72,76,79],dur:200},
+  {notes:[72,76,79,83],dur:200},
+  // Am
+  {notes:[57,60,64,69],dur:200},
+  {notes:[60,64,69,72],dur:200},
+  {notes:[64,69,72,76],dur:200},
+  {notes:[69,72,76,81],dur:200},
+  // F
+  {notes:[53,57,60,65],dur:200},
+  {notes:[57,60,65,69],dur:200},
+  {notes:[60,65,69,72],dur:200},
+  {notes:[65,69,72,77],dur:200},
+  // G7
+  {notes:[55,59,62,67],dur:200},
+  {notes:[59,62,67,71],dur:200},
+  {notes:[62,67,71,74],dur:200},
+  {notes:[67,71,74,79],dur:200},
+];
+let demoPatternIdx = 0;
+let demoNoteIdxInPattern = 0;
+
+function spawnFallingNote(hue, xOverride){
+  let x;
+  if(xOverride !== undefined){
+    x = xOverride;
+  } else {
+    // 全屏幕随机位置
+    x = W * 0.05 + Math.random() * W * 0.9;
+  }
+  const note = new FallingNote(x, hue);
+  fallingNotes.push(note);
+  if(fallingNotes.length > 120) fallingNotes.shift();
+  return note;
+}
+
+// Pre-generate particles
+for(let i=0;i<80;i++) particles.push(new Particle());
+
+// ─── Ripple effects on piano keys when notes arrive ───
+const ripples = []; // {x, hue, intensity, life}
+const MAX_RIPPLES = 30;
+
+function addRipple(x, hue, intensity){
+  ripples.push({ x, hue, intensity: Math.max(intensity, 0.7), life: 1.0 });
+  if(ripples.length > MAX_RIPPLES) ripples.shift();
+}
+
+// ═══════════════════════════════════════════════════
+// RENDERING
+// ═══════════════════════════════════════════════════
+function updatePressedKeys(){
+  pressedKeys.clear();
+  // Keys lit by actual audio — any note with energy > 0.04 is "sounding"
+  // This is the primary driver: piano keys match the music exactly
+  for(let m=MIDI_MIN; m<=MIDI_MAX; m++){
+    if(smoothNoteEnergies[m] > 0.04 && noteDecay[m] > 0.1){
+      pressedKeys.add(m);
+    }
+  }
+}
+
+function drawBackground(){
+  // Night sky gradient — subtly pulses with bass
+  const bassPulse = bassEnergy * 0.05;
+  const grad = ctx.createRadialGradient(W/2, 0, 0, W/2, 0, H);
+  grad.addColorStop(0, `rgb(${20 + bassPulse * 40},${20 + bassPulse * 20},${42 + bassPulse * 30})`);
+  grad.addColorStop(0.4, `rgb(${13 + bassPulse * 20},${13 + bassPulse * 15},${30 + bassPulse * 20})`);
+  grad.addColorStop(1, `rgb(${6 + bassPulse * 15},${6 + bassPulse * 10},${14 + bassPulse * 15})`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle grid lines — brighter on beat
+  const gridAlpha = 0.015 + beatFlash * 0.02;
+  ctx.strokeStyle = `rgba(255,255,255,${gridAlpha})`;
+  ctx.lineWidth = 1;
+  for(let x=0; x<W; x+=60){
+    ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,NOTE_H); ctx.stroke();
+  }
+  for(let y=0; y<NOTE_H; y+=40){
+    ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke();
+  }
+
+  // Beat flash — stronger on bass hits
+  const bgAlpha = beatFlash * 0.03 + bassDelta * 0.02;
+  if(bgAlpha > 0.001){
+    ctx.fillStyle = `rgba(255,200,150,${bgAlpha})`;
+    ctx.fillRect(0, 0, W, NOTE_H);
+  }
+}
+
+function drawPiano(){
+  const y = NOTE_H;
+
+  // Piano body background - wood texture effect
+  const bodyGrad = ctx.createLinearGradient(0, y+WHITE_H*0.05, 0, y+WHITE_H);
+  bodyGrad.addColorStop(0, '#1a1410');
+  bodyGrad.addColorStop(0.5, '#0f0c0a');
+  bodyGrad.addColorStop(1, '#080605');
+  ctx.fillStyle = bodyGrad;
+  ctx.beginPath();
+  ctx.roundRect(-5, y, W+10, WHITE_H+5, 0);
+  ctx.fill();
+
+  // Subtle wood grain lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.015)';
+  ctx.lineWidth = 1;
+  for(let yy=y+5;yy<y+WHITE_H;yy+=6+Math.sin(yy*0.1)*3){
+    ctx.beginPath();
+    ctx.moveTo(0,yy);
+    ctx.lineTo(W,yy);
+    ctx.stroke();
+  }
+
+  // Top edge highlight
+  ctx.fillStyle = 'rgba(255,255,255,0.03)';
+  ctx.fillRect(0, y, W, 1);
+
+  // White keys — draw with per-key energy color
+  for(const key of WHITE_KEYS){
+    const kx = key.whiteIndex * WHITE_W;
+    const energy = smoothNoteEnergies[key.midi];
+    const decay = noteDecay[key.midi];
+    const isPressed = pressedKeys.has(key.midi);
+    const flash = noteFlash[key.midi];
+    drawWhiteKey(kx, y, WHITE_W, WHITE_H, isPressed, flash, key, energy, decay);
+  }
+
+  // Black keys
+  for(const key of KEY_DATA){
+    if(key.isWhite) continue;
+    const lw = MIDI_TO_WHITE[key.midi - 1];
+    if(lw === undefined) continue;
+    const kx = (lw + 1) * WHITE_W - BLACK_W/2;
+    const energy = smoothNoteEnergies[key.midi];
+    const decay = noteDecay[key.midi];
+    const isPressed = pressedKeys.has(key.midi);
+    const flash = noteFlash[key.midi];
+    drawBlackKey(kx, y, BLACK_W, BLACK_H, isPressed, flash, key, energy, decay);
+  }
+
+  // ─── Draw ripple effects on piano surface ───
+  for(let i=ripples.length-1; i>=0; i--){
+    const rp = ripples[i];
+    rp.life -= 0.012; // 慢一点消退，让涟漪更明显
+    if(rp.life <= 0){
+      ripples.splice(i, 1);
+      continue;
+    }
+    const radius = (1 - rp.life) * 160; // 最大半径从80扩大到160
+    const alpha = rp.life * 0.6 * rp.intensity; // 透明度提升
+    // 外圈波纹
+    ctx.beginPath();
+    ctx.arc(rp.x, y, radius, 0, Math.PI * 2);
+    ctx.strokeStyle = `hsla(${rp.hue},85%,65%,${alpha})`;
+    ctx.lineWidth = 2.5 * rp.life + 0.5;
+    ctx.stroke();
+    // 第二圈（稍小的同心圆）
+    if(radius > 20){
+      ctx.beginPath();
+      ctx.arc(rp.x, y, radius * 0.6, 0, Math.PI * 2);
+      ctx.strokeStyle = `hsla(${rp.hue},80%,70%,${alpha * 0.5})`;
+      ctx.lineWidth = 1.5 * rp.life;
+      ctx.stroke();
+    }
+    // 中心发光
+    const glowGrad = ctx.createRadialGradient(rp.x, y, 0, rp.x, y, radius * 0.4);
+    glowGrad.addColorStop(0, `hsla(${rp.hue},80%,70%,${alpha * 0.3})`);
+    glowGrad.addColorStop(1, `hsla(${rp.hue},80%,70%,0)`);
+    ctx.beginPath();
+    ctx.arc(rp.x, y, radius * 0.4, 0, Math.PI * 2);
+    ctx.fillStyle = glowGrad;
+    ctx.fill();
+  }
+
+  // Bottom edge shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.fillRect(0, y+WHITE_H-2, W, 2);
+
+  // Note names on keys (every C)
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  for(const key of WHITE_KEYS){
+    if(key.noteInOct === 0){ // C
+      const kx = (key.whiteIndex + 0.5) * WHITE_W;
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.font = `${Math.min(9, WHITE_W*0.25)}px "Segoe UI",sans-serif`;
+      ctx.fillText(`C${key.octave}`, kx, y+WHITE_H-4);
+    }
+  }
+}
+
+function drawWhiteKey(x, y, w, h, pressed, flash, keyInfo, energy, decay){
+  const r = 4;
+  ctx.shadowBlur = 0;
+
+  // Key body — 自然象牙白
+  const grad = ctx.createLinearGradient(x, y, x+w, y);
+  if(pressed){
+    grad.addColorStop(0, '#e8e0d4');
+    grad.addColorStop(0.3, '#f0e8dc');
+    grad.addColorStop(0.7, '#e8e0d4');
+    grad.addColorStop(1, '#d8d0c4');
+  } else {
+    grad.addColorStop(0, '#f5f0ea');
+    grad.addColorStop(0.3, '#fffcf8');
+    grad.addColorStop(0.7, '#f5f0ea');
+    grad.addColorStop(1, '#e8e0d6');
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(x+r, y);
+  ctx.lineTo(x+w-r, y);
+  ctx.arcTo(x+w, y, x+w, y+r, r);
+  ctx.lineTo(x+w, y+h);
+  ctx.lineTo(x, y+h);
+  ctx.lineTo(x, y+r);
+  ctx.arcTo(x, y, x+r, y, r);
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  if(pressed && keyInfo){
+    // Pitch-specific colored glow — the note's own hue shines on the key
+    const hue = keyInfo.hue;
+    const intensity = Math.min(1, energy * 2.5) * decay;
+    const glowAlpha = intensity * 0.5;
+
+    ctx.shadowColor = `hsla(${hue},80%,75%,${glowAlpha})`;
+    ctx.shadowBlur = 20 + intensity * 25;
+    ctx.strokeStyle = `hsla(${hue},70%,80%,${intensity * 0.4})`;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Colored overlay on the key
+    ctx.fillStyle = `hsla(${hue},60%,70%,${intensity * 0.12})`;
+    ctx.fillRect(x+2, y+2, w-4, h-4);
+
+    // Pressed shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.03)';
+    ctx.fillRect(x+1, y+h-4, w-2, 3);
+  }
+
+  // Flash overlay — note-on transient
+  if(flash > 0.01){
+    ctx.fillStyle = `rgba(255,255,240,${flash * 0.3})`;
+    ctx.fillRect(x+2, y+2, w-4, h-4);
+  }
+
+  // Key separator lines
+  ctx.strokeStyle = 'rgba(0,0,0,0.06)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x+w, y+r);
+  ctx.lineTo(x+w, y+h);
+  ctx.stroke();
+
+  // Top bevel
+  ctx.fillStyle = 'rgba(255,255,255,0.25)';
+  ctx.fillRect(x+1, y+1, w-2, 3);
+}
+
+function drawBlackKey(x, y, w, h, pressed, flash, keyInfo, energy, decay){
+  ctx.shadowBlur = 0;
+
+  const grad = ctx.createLinearGradient(x, y, x+w, y);
+  if(pressed){
+    grad.addColorStop(0, '#333');
+    grad.addColorStop(0.3, '#444');
+    grad.addColorStop(0.7, '#3a3a3a');
+    grad.addColorStop(1, '#222');
+  } else {
+    grad.addColorStop(0, '#1a1a1a');
+    grad.addColorStop(0.3, '#2a2a2a');
+    grad.addColorStop(0.7, '#222');
+    grad.addColorStop(1, '#111');
+  }
+
+  const r = 3;
+  ctx.beginPath();
+  ctx.moveTo(x+r, y);
+  ctx.lineTo(x+w-r, y);
+  ctx.arcTo(x+w, y, x+w, y+r, r);
+  ctx.lineTo(x+w, y+h);
+  ctx.lineTo(x, y+h);
+  ctx.lineTo(x, y+r);
+  ctx.arcTo(x, y, x+r, y, r);
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Bevel highlight
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillRect(x+1, y+1, w-2, 3);
+
+  if(pressed && keyInfo){
+    // Pitch-specific colored glow for black keys
+    const hue = keyInfo.hue;
+    const intensity = Math.min(1, energy * 2.5) * decay;
+    const glowAlpha = intensity * 0.4;
+
+    ctx.shadowColor = `hsla(${hue},70%,60%,${glowAlpha})`;
+    ctx.shadowBlur = 18 + intensity * 15;
+    ctx.strokeStyle = `hsla(${hue},60%,70%,${intensity * 0.3})`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Subtle colored overlay
+    ctx.fillStyle = `hsla(${hue},50%,50%,${intensity * 0.08})`;
+    ctx.fillRect(x+1, y+1, w-2, h-2);
+  }
+
+  // Flash overlay — note-on transient
+  if(flash > 0.01){
+    ctx.fillStyle = `rgba(255,255,255,${flash * 0.15})`;
+    ctx.fillRect(x+1, y+1, w-2, h-2);
+  }
+}
+
+function drawNoteFallArea(){
+  // Subtle gradient at bottom of fall area
+  const grad = ctx.createLinearGradient(0, NOTE_H-60, 0, NOTE_H);
+  grad.addColorStop(0, 'transparent');
+  grad.addColorStop(1, 'rgba(20,20,40,0.3)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, NOTE_H-60, W, 60);
+}
+
+// ═══════════════════════════════════════════════════
+// DEMO MODE
+// ═══════════════════════════════════════════════════
+function generateDemoNotes(){
+  const pattern = DEMO_NOTES[demoPatternIdx % DEMO_NOTES.length];
+  const note = pattern.notes[demoNoteIdxInParent % pattern.notes.length];
+  // Oops, let me fix this
+}
+
+let demoArpTimer = 0;
+let demoArpStep = 0;
+const DEMO_ARP = [
+  // C major arpeggio 上行+下行
+  60,64,67,72,76,79,83,79,76,72,67,64,
+  // Am 柔和
+  57,60,64,69,72,76,72,69,64,60,
+  // F 明亮
+  53,57,60,65,69,72,76,72,69,65,60,57,
+  // G7 紧张→解决
+  55,59,62,67,71,74,79,74,71,67,62,59,
+  // C major 高音展开
+  60,64,67,72,76,79,83,86,83,79,76,72,67,64,
+  // 下行回归
+  84,79,76,72,67,64,60,55,52,48,
+];
+
+// Context for roundRect
+if(!CanvasRenderingContext2D.prototype.roundRect){
+  CanvasRenderingContext2D.prototype.roundRect = function(x,y,w,h,radii){
+    const r = typeof radii === 'number' ? radii : (radii?.[0]??0);
+    this.moveTo(x+r, y);
+    this.arcTo(x+w, y, x+w, y+h, r);
+    this.arcTo(x+w, y+h, x, y+h, r);
+    this.arcTo(x, y+h, x, y, r);
+    this.arcTo(x, y, x+w, y, r);
+  };
+}
+
+// ═══════════════════════════════════════════════════
+// PEAK NOTE DETECTION — 找最强的几个音符
+// ═══════════════════════════════════════════════════
+function findPeakNotes(count){
+  // 从FFT数据中找出能量最强的count个MIDI音符
+  const peaks = [];
+  for(let m = MIDI_MIN; m <= MIDI_MAX; m++){
+    const e = smoothNoteEnergies[m];
+    if(e > 0.06){
+      // 检查是不是局部峰值（比相邻音符都强）
+      const prev = m > MIDI_MIN ? smoothNoteEnergies[m-1] : 0;
+      const next = m < MIDI_MAX ? smoothNoteEnergies[m+1] : 0;
+      if(e >= prev && e >= next){
+        peaks.push({midi:m, energy:e});
+      }
+    }
+  }
+  // 按能量排序取前count个
+  peaks.sort((a,b) => b.energy - a.energy);
+  return peaks.slice(0, count).map(p => p.midi);
+}
+
+// ═══════════════════════════════════════════════════
+// ANIMATION LOOP — 雨量跟随旋律：舒缓=小雨，激昂=大雨
+// ═══════════════════════════════════════════════════
+const fallingNotes = [];
+const MAX_FALLING_NOTES = 60;
+
+function animate(time){
+  try {
+    const dt = lastTime ? Math.min(time - lastTime, 33) : 16;
+    lastTime = time;
+
+    // Audio analysis
+    if(isPlaying && analyser){
+      analyzeAudio();
+    }
+
+    // ─── Count currently alive falling notes ───
+    const aliveCount = fallingNotes.filter(n => n.alive).length;
+
+    // ─── Real audio mode: spawn notes proportional to energy ───
+    if(isPlaying && !isDemo && aliveCount < MAX_FALLING_NOTES){
+      // 舒缓段落：每 5-10 帧 1 个（毛毛雨）
+      // 激昂段落：每帧 2-4 个（暴雨）
+      // rainIntensity 0.05~0.2 → 毛毛雨, 0.5~1.0 → 暴雨
+      const spawnChance = rainIntensity * rainIntensity * 3.0; // 0~3 per frame
+      const numToSpawn = Math.random() < spawnChance ? Math.min(3, Math.ceil(spawnChance)) : 0;
+
+      if(numToSpawn > 0){
+        // Find all currently sounding notes
+        const candidates = [];
+        for(let m = MIDI_MIN; m <= MIDI_MAX; m++){
+          if(noteActive[m] && smoothNoteEnergies[m] > 0.03){
+            candidates.push({ midi: m, energy: smoothNoteEnergies[m] });
+          }
+        }
+
+        if(candidates.length > 0){
+          // Shuffle candidates for variety
+          for(let i = candidates.length - 1; i > 0; i--){
+            const j = Math.floor(Math.random() * (i + 1));
+            [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+          }
+
+          const count = Math.min(numToSpawn, candidates.length);
+          for(let i = 0; i < count; i++){
+            const c = candidates[i];
+            const x = W * 0.05 + Math.random() * W * 0.9;
+            const noteInOct = c.midi % 12;
+            const hue = NOTE_HUES[noteInOct];
+            const fn = spawnFallingNote(hue, x);
+            if(fn) fn.lightness = 48 + Math.min(20, c.energy * 25);
+          }
+        }
+      }
+    }
+
+  // ─── Demo mode: steady tempo-synced arpeggio ───
+  if(isDemo && !isMic && !audioElement && !videoElement){
+    demoArpTimer += dt;
+    if(demoArpTimer > 180){
+      demoArpTimer = 0;
+      const midi = DEMO_ARP[demoArpStep % DEMO_ARP.length];
+      const noteInOct = midi % 12;
+      const hue = NOTE_HUES[noteInOct];
+      const x = W * 0.05 + Math.random() * W * 0.9;
+      const fn = spawnFallingNote(hue, x);
+      if(fn) fn.lightness = 60;
+      if(midi >= MIDI_MIN && midi <= MIDI_MAX){
+        noteActive[midi] = 1;
+        noteFlash[midi] = 1.0;
+        smoothNoteEnergies[midi] = 0.6 + Math.random()*0.3;
+        noteDecay[midi] = 1.0;
+        beatFlash = 0.5;
+      }
+      demoArpStep++;
+    }
+  }
+
+  // Clear old active states for demo
+  if(isDemo){
+    for(let m=MIDI_MIN; m<=MIDI_MAX; m++){
+      noteActive[m] = noteActive[m] ? 0.95 : 0;
+      if(noteActive[m] < 0.05) noteActive[m] = 0;
+    }
+  }
+
+  // Update falling notes
+  for(let i=fallingNotes.length-1; i>=0; i--){
+    const fn = fallingNotes[i];
+    fn.update(dt);
+    // Trigger ripple when note reaches piano surface
+    if(fn.alive && fn.y >= NOTE_H - 5 && fn.y <= NOTE_H + 10){
+      addRipple(fn.x, fn.hue, 0.8);
+    }
+    if(!fn.alive) fallingNotes.splice(i,1);
+  }
+
+  // Update particles
+  for(const p of particles) p.update();
+
+  // Update pressed keys
+  updatePressedKeys();
+
+  // Update lyrics
+  const media = audioElement || videoElement;
+  if(media && media.duration && isFinite(media.duration) && lyricsData.length){
+    updateLyrics(media.currentTime);
+  }
+
+  // ═══════════ RENDER ═══════════
+  ctx.clearRect(0, 0, W, H);
+
+  drawBackground();
+
+  // Draw particle effects (behind notes)
+  for(const p of particles) p.draw(ctx);
+
+  drawNoteFallArea();
+
+  // Draw falling notes
+  fallingNotes.sort((a,b) => a.y - b.y);
+  for(const fn of fallingNotes) fn.draw(ctx);
+
+  drawPiano();
+
+  // Beat flash overlay
+  if(beatFlash > 0.01){
+    ctx.fillStyle = `rgba(255,255,255,${beatFlash * 0.03})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  requestAnimationFrame(animate);
+  } catch(e) {
+    console.error('animate error:', e);
+    requestAnimationFrame(animate);
+  }
+}
+
+// ═══════════════════════════════════════════════════
+// AUDIO SOURCE MANAGEMENT
+// ═══════════════════════════════════════════════════
+function stopAll(){
+  if(audioElement){
+    audioElement.pause();
+    audioElement.src = '';
+    audioElement = null;
+  }
+  if(videoElement){
+    videoElement.pause();
+    videoElement.src = '';
+    videoElement.remove();
+    videoElement = null;
+  }
+  isPlaying = false;
+  isDemo = false;
+  isMic = false;
+  if(audioCtx && audioCtx.state !== 'closed'){
+    try{ audioCtx.close(); }catch(e){}
+  }
+  audioCtx = null;
+  analyser = null;
+  gainNode = null;
+  demoArpTimer = 0;
+  demoArpStep = 0;
+  // Clear notes
+  fallingNotes.length = 0;
+  pressedKeys.clear();
+  ripples.length = 0;
+  rainIntensity = 0;
+  for(let m=0;m<128;m++){
+    noteEnergies[m]=0; smoothNoteEnergies[m]=0; noteActive[m]=0; noteFlash[m]=0; noteDecay[m]=0;
+  }
+  beatHistory.length = 0;
+  beatFlash = 0;
+  bassEnergy = 0; midEnergy = 0; highEnergy = 0;
+  bassDelta = 0; bassSmooth.val = 0;
+  spawnCooldown = 0;
+  rhythmScore = 0;
+  lastTransientTime = 0;
+  rainIntensity = 0;
+  fluxHistory.length = 0;
+  avgFlux = 0;
+  clearLyrics();
+  pausedAt = 0;
+  progressBar.style.width = '0%';
+  timeDisplay.textContent = '0:00 / 0:00';
+  controlBar.classList.remove('visible');
+  for(const k of Object.keys(envelopeHistory)) envelopeHistory[k].length = 0;
+  updateUI(false);
+}
+
+function startDemo(){
+  stopAll();
+  isDemo = true;
+  isPlaying = true;
+  ensureAudio();
+  updateUI(true);
+  setStatus('🎹 演示模式 · 琶音进行中');
+}
+
+function startFile(file){
+  stopAll();
+  ensureAudio();
+
+  // Try to auto-load matching .lrc
+  const baseName = file.name.replace(/\.[^.]+$/, '');
+  tryAutoLoadLRC(baseName);
+
+  const isVideo = file.type.startsWith('video/');
+  let mediaEl;
+
+  if(isVideo){
+    videoElement = document.createElement('video');
+    videoElement.crossOrigin = 'anonymous';
+    videoElement.playsInline = true;
+    videoElement.muted = false;
+    videoElement.style.display = 'none';
+    document.body.appendChild(videoElement);
+    videoElement.src = URL.createObjectURL(file);
+    videoElement.loop = false;
+    mediaEl = videoElement;
+    setStatus(`🎬 ${file.name}`);
+  } else {
+    audioElement = new Audio();
+    audioElement.src = URL.createObjectURL(file);
+    audioElement.crossOrigin = 'anonymous';
+    mediaEl = audioElement;
+    setStatus(`🎵 ${file.name}`);
+  }
+
+  const src = audioCtx.createMediaElementSource(mediaEl);
+  src.connect(analyser);
+  analyser.connect(gainNode);
+  gainNode.connect(audioCtx.destination);
+
+  sourceNode = src;
+  isPlaying = true;
+  pausedAt = 0;
+  mediaEl.play();
+  updateUI(true);
+  document.getElementById('demo-btn').classList.remove('active');
+  // Apply default volume
+  gainNode.gain.value = parseFloat(volumeSlider.value) || 1;
+
+  // 等元数据加载完成后再更新进度条
+  mediaEl.addEventListener('loadedmetadata', function onMeta(){
+    mediaEl.removeEventListener('loadedmetadata', onMeta);
+    progressBar.style.width = '0%';
+    timeDisplay.textContent = `0:00 / ${formatTime(mediaEl.duration)}`;
+  });
+
+  // 持续更新进度
+  mediaEl.addEventListener('timeupdate', () => {
+    if(mediaEl.duration && isFinite(mediaEl.duration)){
+      const pct = (mediaEl.currentTime / mediaEl.duration) * 100;
+      progressBar.style.width = `${pct}%`;
+      timeDisplay.textContent = `${formatTime(mediaEl.currentTime)} / ${formatTime(mediaEl.duration)}`;
+    }
+  });
+}
+
+function startMic(){
+  stopAll();
+  ensureAudio();
+
+  navigator.mediaDevices.getUserMedia({audio:{
+    echoCancellation:true, noiseSuppression:true,
+    autoGainControl:true
+  }}).then(stream => {
+    const src = audioCtx.createMediaStreamSource(stream);
+    src.connect(analyser);
+    analyser.connect(gainNode);
+    gainNode.connect(audioCtx.destination);
+    sourceNode = src;
+    isMic = true;
+    isPlaying = true;
+    updateUI(true);
+    setStatus('🎤 麦克风输入中');
+  }).catch(() => {
+    setStatus('❌ 麦克风被拒绝');
+    stopAll();
+  });
+}
+
+function updateUI(active){
+  document.getElementById('demo-btn').classList.toggle('active', isDemo);
+  document.getElementById('mic-btn').classList.toggle('active', isMic);
+}
+
+// ─── Pause/Play button ───
+document.getElementById('pause-btn').addEventListener('click', () => {
+  if (!audioElement && !videoElement) return;
+  const media = audioElement || videoElement;
+  if (media.paused) {
+    media.play();
+    document.getElementById('pause-btn').textContent = '⏸';
+  } else {
+    media.pause();
+    document.getElementById('pause-btn').textContent = '▶';
+  }
+});
+
+function setStatus(txt){
+  const el = document.getElementById('status-bar');
+  el.textContent = txt;
+  el.classList.toggle('active', isPlaying || isDemo);
+  if(!isPlaying && !isDemo) el.textContent = '🎹 点击 ▶ 开始';
+}
+
+// ─── Progress bar & volume controls ───
+const controlBar = document.getElementById('control-bar');
+const progressWrap = document.getElementById('progress-wrap');
+const progressBar = document.getElementById('progress-bar');
+const timeDisplay = document.getElementById('time-display');
+const volumeSlider = document.getElementById('volume-slider');
+const volumeIcon = document.getElementById('volume-icon');
+const lyricsOverlay = document.getElementById('lyrics-overlay');
+const lrcInput = document.getElementById('lrc-input');
+const lrcBtn = document.getElementById('lrc-btn');
+
+function formatTime(t){
+  if(!t || isNaN(t)) return '0:00';
+  const m = Math.floor(t / 60);
+  const s = Math.floor(t % 60);
+  return `${m}:${String(s).padStart(2,'0')}`;
+}
+
+function updateProgress(){
+  if(!audioElement || !audioElement.duration) return;
+  const elapsed = audioElement.currentTime;
+  const pct = (elapsed / audioElement.duration) * 100;
+  progressBar.style.width = `${pct}%`;
+  timeDisplay.textContent = `${formatTime(elapsed)} / ${formatTime(audioElement.duration)}`;
+}
+
+function seekTo(e){
+  const media = audioElement || videoElement;
+  if(!media || !media.duration) return;
+  const rect = progressWrap.getBoundingClientRect();
+  const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  media.currentTime = pct * media.duration;
+}
+
+progressWrap.addEventListener('click', seekTo);
+
+// Drag support for progress bar
+let draggingProgress = false;
+progressWrap.addEventListener('mousedown', (e) => { draggingProgress = true; seekTo(e); });
+document.addEventListener('mousemove', (e) => { if(draggingProgress) seekTo(e); });
+document.addEventListener('mouseup', () => { draggingProgress = false; });
+
+// ─── LRC lyrics ───
+lrcBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  lrcInput.click();
+});
+lrcInput.addEventListener('change', async (e) => {
+  if (e.target.files[0]) {
+    const text = await e.target.files[0].text();
+    loadLRC(text);
+  }
+});
+
+// Try to auto-load matching .lrc file from same folder
+async function tryAutoLoadLRC(baseName) {
+  const lrcUrl = baseName + '.lrc';
+  // Auto-load only works when served from a web server (http://),
+  // NOT when opened directly as file://
+  if (location.protocol === 'http:' || location.protocol === 'https:') {
+    try {
+      const resp = await fetch(lrcUrl);
+      if (resp.ok) {
+        const text = await resp.text();
+        loadLRC(text);
+        console.log('📄 自动加载歌词:', lrcUrl);
+      }
+    } catch(e) {
+      // No matching LRC found
+    }
+  }
+}
+
+volumeSlider.addEventListener('input', () => {
+  const vol = parseFloat(volumeSlider.value);
+  if(gainNode) gainNode.gain.value = vol;
+  volumeIcon.textContent = vol === 0 ? '🔇' : vol < 0.5 ? '🔉' : '🔊';
+});
+
+// Mute toggle
+volumeIcon.addEventListener('click', () => {
+  if(parseFloat(volumeSlider.value) > 0){
+    volumeSlider.dataset.prev = volumeSlider.value;
+    volumeSlider.value = 0;
+  } else {
+    volumeSlider.value = volumeSlider.dataset.prev || 0.7;
+  }
+  volumeSlider.dispatchEvent(new Event('input'));
+});
+
+// Show control bar when mouse is near bottom (throttled)
+let controlBarTimeout;
+let controlBarVisible = false;
+let lastMouseMoveTime = 0;
+
+function showControlBar(){
+  controlBar.classList.add('visible');
+  controlBarVisible = true;
+  clearTimeout(controlBarTimeout);
+}
+
+function hideControlBar(){
+  clearTimeout(controlBarTimeout);
+  controlBarTimeout = setTimeout(() => {
+    if(!controlBar.matches(':hover')){
+      controlBar.classList.remove('visible');
+      controlBarVisible = false;
+    }
+  }, 3000);
+}
+
+document.addEventListener('mousemove', (e) => {
+  // Throttle: only check every 100ms
+  const now = performance.now();
+  if(now - lastMouseMoveTime < 100) return;
+  lastMouseMoveTime = now;
+
+  const threshold = (H || window.innerHeight) - 80;
+  if(e.clientY > threshold){
+    showControlBar();
+  }
+});
+
+controlBar.addEventListener('mouseenter', showControlBar);
+controlBar.addEventListener('mouseleave', hideControlBar);
+
+// ═══════════════════════════════════════════════════
+// EVENT BINDINGS
+// ═══════════════════════════════════════════════════
+document.getElementById('demo-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if(isDemo){ stopAll(); return; }
+  // Need user gesture for AudioContext
+  if(audioCtx && audioCtx.state==='suspended') audioCtx.resume();
+  startDemo();
+});
+
+document.getElementById('file-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  document.getElementById('file-input').click();
+});
+
+document.getElementById('file-input').addEventListener('change', (e) => {
+  if(e.target.files.length > 0) startFile(e.target.files[0]);
+});
+
+document.getElementById('mic-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if(isMic){ stopAll(); return; }
+  startMic();
+});
+
+// Start demo on first interaction
+let started = false;
+document.addEventListener('click', () => {
+  if(!started){
+    started = true;
+    startDemo();
+  }
+}, {once:true});
+
+// Keyboard shortcut: space to toggle demo
+document.addEventListener('keydown', (e) => {
+  if(e.key === ' '){
+    e.preventDefault();
+    if(isDemo) stopAll();
+    else startDemo();
+  }
+});
+
+// ═══════════════════════════════════════════════════
+// START
+// ═══════════════════════════════════════════════════
+resize();
+animate(0);
+
+// Handle visibility
+document.addEventListener('visibilitychange', () => {
+  if(document.hidden && audioElement){
+    // Don't pause - keep playing but audio context might suspend
+  }
+});
+
+console.log('🎹 Piano Music Visualizer loaded');
+console.log('📁 Upload audio files or use demo mode');
+</script>
+</body>
+</html>
